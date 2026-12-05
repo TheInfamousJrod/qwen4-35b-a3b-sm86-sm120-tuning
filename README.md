@@ -24,7 +24,7 @@ Reference test host: Threadripper PRO 3955WX, 256 GB 8-channel Registered ECC DD
 
 *For Strata, `3.03 ms` is effective per-output-token latency including native MTP acceptance; all vLLM rows show verifier step time (`ms/step`).
 *Vanilla vLLM baselines (no spec, stock collectives, no Turbo v3): `4x-FP8` (`146.0 tok/s`, `6.84 ms/step`, `SB 1k=138.9/236.2/413.3`), `2x-NVFP4` (`142.1 tok/s`, `7.04 ms/step`), `6x-BF16` (`122.1 tok/s`, `8.19 ms/step`, `SB 1k=116.7/210.5/322.0`).
-*DFlash2 tap note: All SM86 numbers above were measured with `QWEN4_DFLASH_TAP=mix` (default in `patches/qwen4_dflash2_taps.diff`). Upstream `vllm#66787` showed that setting `QWEN4_DFLASH_TAP=streams_mean` (averaging HyperConnection streams before tapping) raises DFlash2 acceptance length by 25-35%; users can test `QWEN4_DFLASH_TAP=streams_mean` directly via env var without rebuilding the overlay.
+*DFlash2 tap note: Keep the default `QWEN4_DFLASH_TAP=mix` (`block_input`) for `RadixArk/Qwen4-35B-A3B-Dflash2`. Live A/B testing on `4x RTX 3090` confirmed that switching to `streams_mean` (the tap used by upstream `vllm#66787` for `Qwen3.8-Flash-Next`) regresses `RadixArk/Qwen4-35B-A3B-Dflash2` acceptance length by 16-28% across code, reasoning, and prose.
 *`1x RTX 5090 (SM120 Blackwell)` Qwen4-35B-A3B tuning recipes and verified benchmark rows will be added in a follow-up commit once validation completes.*
 
 ### 2. Precision Ladder & Quality Gate
