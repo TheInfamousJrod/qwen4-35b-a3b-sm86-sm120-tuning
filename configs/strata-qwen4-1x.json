@@ -1,0 +1,33 @@
+{
+  "exe": "/src/build-q4lite/strata",
+  "cwd": "/src/terminal",
+  "log": "/logs/strata-qwen4-1x.log",
+  "tokenizer": "/models/UD-IQ4_XS/pack-trunk40/tokenizer",
+  "model_name": "unsloth/Qwen4-35B-A3B-GGUF",
+  "arch": "qwen4exp",
+  "args": [
+    "--pack", "/models/UD-IQ4_XS/pack-trunk40",
+    "--native", "/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-trunk40.gguf",
+    "--ple-gguf", "/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf",
+    "--ple-io", "ram",
+    "--kv", "int8",
+    "--max-context", "262144",
+    "--vram-reserve-mib", "64",
+    "--expert-profile", "/models/UD-IQ4_XS/expert-profile-40x256.bin",
+    "--expert-cache", "10240",
+    "--mtp", "/models/MTP/rt-q4_0-dvocab",
+    "--mtp-hnorm", "stream",
+    "--mtp-q4", "all",
+    "--spec", "4",
+    "--spec-min-p", "0.35",
+    "--prefill", "512",
+    "--vision"
+  ],
+  "vision": {
+    "exe": "/src/build-vision/bin/strata-vision",
+    "mmproj": "/models/mmproj-F16.gguf",
+    "model": "/models/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-trunk40.gguf",
+    "gpu": false,
+    "threads": 8
+  }
+}
