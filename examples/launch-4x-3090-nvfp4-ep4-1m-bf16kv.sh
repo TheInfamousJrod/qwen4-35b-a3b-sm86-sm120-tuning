@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Tier 3 Champion: 4x RTX 3090 (2x NVLink4 pairs over PCIe, 96 GB SM86)
 # RadixArk/Qwen4-35B-A3B-NVFP4 + EP=4 + Turbo v3 + DFlash2 k=7 + Full Native 1M Unquantized BF16 KV + Vision
-# Verified: 581.0 code / 232.6 tech / 236.4 prose tok/s (8.64-8.80 ms/step),
-#           SPEED-Bench 1k 296.9/463.3/685.2, 16k 184.8, 1M cold prefill 8,365 tok/s, warm 1M TTFT 0.318s,
-#           1,072,039 BF16 KV tokens, 42/42 (100%) 1M recall, 89.63% HumanEval+, 98.0% GSM8K, 93.75% CRUD-Bench
+# Verified: 619.3 code (quick) / 252.0 tech / 237.1 prose tok/s (8.70-8.76 ms/step),
+#           SPEED-Bench 1k 310.2/508.3/679.9, 16k 190.9, LMX R1 351.5 (mean 367.2) / C1 364.9,
+#           1M cold prefill 8,414 tok/s, 1M decode 284.4 tok/s, warm 1M TTFT 0.307s,
+#           1,075,390 BF16 KV tokens, 42/42 (100%) 1M recall, 89.63% HumanEval+, 98.0% GSM8K, 93.75% CRUD-Bench
 set -euo pipefail
 
 # Order GPUs as PairA_0,PairA_1,PairB_0,PairB_1 for NVLink4 hierarchical collectives.
@@ -33,7 +34,7 @@ docker run -d --name qwen4-4x-nvfp4-ep4-1m \
   -e VLLM_TP4_AG_CE_MIN_BYTES=262144 \
   -e VLLM_TP4_BLOCKS_AG=8 \
   -e VLLM_TP4_BLOCKS_HIER=32 \
-  -e VLLM_DFLASH_LM_HEAD_QUANT=nvfp4 \
+  -e VLLM_DFLASH_LM_HEAD_QUANT=fp8 \
   -e VLLM_GREEDY_LOCAL_ARGMAX=1 \
   -e VLLM_FUSED_TOPK_AG=1 \
   -e VLLM_FAST_TEXT_EMBEDS=1 \

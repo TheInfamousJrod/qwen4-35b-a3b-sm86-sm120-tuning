@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tier 2A: 2x RTX 3090 NVLink4 (48 GB SM86) - RadixArk/Qwen4-35B-A3B-NVFP4 + Turbo v3 + DFlash2 k=7
 # 480K unquantized BF16 KV (505,946 KV tokens) + Vision
-# Verified: 559.6 code / 232.5 tech / 218.3 prose tok/s, SPEED-Bench 1k 277.7/466.4/652.9, 16k 188.7,
+# Verified: LMX R1 352.5 / C1 326.5, SPEED-Bench 1k 298.8/466.4/658.4, 16k 188.7,
 #           39/39 (100%) 464K recall, 89.63% HumanEval+, 99.0% GSM8K, 8/8 (100%) CRUD-Bench
 set -euo pipefail
 
@@ -22,7 +22,7 @@ docker run -d --name qwen4-2x-nvfp4-480k \
   -e VLLM_NO_USAGE_STATS=1 \
   -e VLLM_USE_RUST_FRONTEND=1 \
   -e VLLM_TP2_NVLINK=1 \
-  -e VLLM_DFLASH_LM_HEAD_QUANT=nvfp4 \
+  -e VLLM_DFLASH_LM_HEAD_QUANT=fp8 \
   -e VLLM_GREEDY_LOCAL_ARGMAX=1 \
   -e VLLM_FUSED_TOPK_AG=1 \
   -e VLLM_FAST_TEXT_EMBEDS=1 \

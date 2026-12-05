@@ -32,6 +32,10 @@ Included layers:
    13. VLLM_QWEN4_PLE_THP=1:
        Wires _allocate_huge_page_storage (mmap + MADV_HUGEPAGE + cudaHostRegister) into
        Qwen4ExpPLEPinnedHostEmbedding (~11x faster boot allocation + 2 MB TLB backing).
+   14. SM86 Humming W8A16 FP8 draft_lm_head (VLLM_DFLASH_LM_HEAD_QUANT=fp8):
+       Fixes upstream online/lm_head.py (forces weight-only activation_quant_key=None on < SM89)
+       and online/fp8.py (sets layer.processed_weight_dims = (0, 1) for HummingFP8ScaledMMLinearKernel),
+       eliminating 4-bit draft head acceptance drag at matching step latency.
 
 Usage:
   # Extract directly from the Docker image and build overlay:
@@ -598,7 +602,7 @@ def build_overlay(
     touched: list[Path] = []
 
     # 1. DFlash2 taps diff (--fuzz=0)
-    print("[1/13] Applying patches/qwen4_dflash2_taps.diff...", flush=True)
+    print("[1/14] Applying patches/qwen4_dflash2_taps.diff...", flush=True)
     r = subprocess.run(
         ["patch", "-p2", "--fuzz=0", "-i", str(DFLASH_DIFF)],
         cwd=str(out),
@@ -615,13 +619,13 @@ def build_overlay(
 
     # 2. Optional vllm-nvlink-pair-comm
     if nvlink_repo is not None:
-        print("[2/13] Installing vllm-nvlink-pair-comm...", flush=True)
+        print("[2/14] Installing vllm-nvlink-pair-comm...", flush=True)
         apply_nvlink_comm(out, nvlink_repo, touched)
     else:
-        print("[2/13] Skipping vllm-nvlink-pair-comm (--nvlink-repo not supplied)", flush=True)
+        print("[2/14] Skipping vllm-nvlink-pair-comm (--nvlink-repo not supplied)", flush=True)
 
     # 3. Qwen4ExpForCausalLM.compute_logits_local
-    print("[3/13] Adding compute_logits_local() to Qwen4ExpForCausalLM...", flush=True)
+    print("[3/14] Adding compute_logits_local() to Qwen4ExpForCausalLM...", flush=True)
     p = out / "models/qwen4_exp/nvidia/model.py"
     must_replace(
         p,
@@ -635,7 +639,7 @@ def build_overlay(
     )
 
     # 4. E044: DFlash/DFlash2 drafter-only online quant
-    print("[4/13] Patching E044 (DFlash/DFlash2 drafter-only online quant)...", flush=True)
+    print("[4/14] Patching E044 (DFlash/DFlash2 drafter-only online quant)...", flush=True)
     p = out / "v1/worker/gpu/spec_decode/dflash/config.py"
     must_replace(
         p,
@@ -761,7 +765,7 @@ def build_overlay(
     touched.append(p)
 
     # 5. VLLM_FUSED_TOPK_AG=1 in logits_processor.py
-    print("[5/13] Patching VLLM_FUSED_TOPK_AG in logits_processor.py...", flush=True)
+    print("[5/14] Patching VLLM_FUSED_TOPK_AG in logits_processor.py...", flush=True)
     p = out / "model_executor/layers/logits_processor.py"
     must_replace(
         p,
@@ -794,7 +798,7 @@ def build_overlay(
     touched.append(p)
 
     # 6. E042 (VLLM_TRITON_SWA_3D=1)
-    print("[6/13] Patching E042 (VLLM_TRITON_SWA_3D)...", flush=True)
+    print("[6/14] Patching E042 (VLLM_TRITON_SWA_3D)...", flush=True)
     p = out / "v1/attention/ops/triton_attention_helpers.py"
     must_replace(
         p,
@@ -995,7 +999,7 @@ def build_overlay(
     touched.append(p)
 
     # 7. E046 (VLLM_FAST_TEXT_EMBEDS=1)
-    print("[7/13] Patching E046 (VLLM_FAST_TEXT_EMBEDS)...", flush=True)
+    print("[7/14] Patching E046 (VLLM_FAST_TEXT_EMBEDS)...", flush=True)
     p = out / "v1/worker/gpu/mm/encoder_runner.py"
     must_replace(
         p,
@@ -1081,7 +1085,7 @@ def build_overlay(
     touched.append(p)
 
     # 8. VLLM_GREEDY_LOCAL_ARGMAX=1 + E058 + VLLM_MEOW_STEP_TIMING
-    print("[8/13] Installing greedy_local_argmax + E058 + step timing...", flush=True)
+    print("[8/14] Installing greedy_local_argmax + E058 + step timing...", flush=True)
     for fname in ("greedy_local_argmax.py", "meow_step_timing.py", "meow_tp_bcast.py"):
         src_h = HELPERS_DIR / fname
         dst_h = out / "v1/worker/gpu" / fname
@@ -1181,7 +1185,7 @@ def build_overlay(
     touched.append(p)
 
     # 9. SM86 HC_FUSED + QSA_FP8_WIDE hooks
-    print("[9/13] Patching SM86 HyperConnection & FP8 QSA kernel hooks...", flush=True)
+    print("[9/14] Patching SM86 HyperConnection & FP8 QSA kernel hooks...", flush=True)
     p_hc = out / "models/qwen4_exp/nvidia/hyperconnection.py"
     must_replace(
         p_hc,
@@ -1250,7 +1254,7 @@ def build_overlay(
     touched.append(p_qsa)
 
     # 10. Turbo v3 (1/4): VLLM_SM86_SKINNY_GEMM=1
-    print("[10/13] Patching _skinny_gemm.py & low_latency_gemm.py for SM86...", flush=True)
+    print("[10/14] Patching _skinny_gemm.py & low_latency_gemm.py for SM86...", flush=True)
     p = out / "model_executor/kernels/linear/cute_dsl/_skinny_gemm.py"
     must_replace(
         p,
@@ -1408,7 +1412,7 @@ QWEN4_EXP_GEMM_PLANS_BY_CAPABILITY: dict[
     touched.append(p)
 
     # 11. Turbo v3 (2/4): VLLM_SM86_HC_DOWN_FUSED=1
-    print("[11/13] Installing sm86_hc_down.py & patching hyperconnection.py + hc_down_silu.py...", flush=True)
+    print("[11/14] Installing sm86_hc_down.py & patching hyperconnection.py + hc_down_silu.py...", flush=True)
     p_fma = out / "models/qwen4_exp/nvidia/ops/cute_dsl/_hc_down_silu_fma_sm86.py"
     p_fma.write_text(SM86_HC_DOWN_FMA_MODULE, encoding="utf-8")
     touched.append(p_fma)
@@ -1483,7 +1487,7 @@ QWEN4_EXP_GEMM_PLANS_BY_CAPABILITY: dict[
     touched.append(p_hcd)
 
     # 12. Turbo v3 (3/4): VLLM_SM86_FUSED_SHARED_GATE=1
-    print("[12/13] Patching qwen3_moe.py for fused shared_expert_gate + sigmoid + mul...", flush=True)
+    print("[12/14] Patching qwen3_moe.py for fused shared_expert_gate + sigmoid + mul...", flush=True)
     p_q3 = out / "model_executor/models/qwen3_moe.py"
     fused_gate_code = '''
 import os as _os_sg
@@ -1601,7 +1605,7 @@ _sg_register_op(
     touched.append(p_q3)
 
     # 13. Turbo v3 (4/4): VLLM_QWEN4_PLE_THP=1
-    print("[13/13] Patching common/ngram_embedding.py for THP 2MB hugepage PLE...", flush=True)
+    print("[13/14] Patching common/ngram_embedding.py for THP 2MB hugepage PLE...", flush=True)
     p_ple = out / "models/qwen4_exp/common/ngram_embedding.py"
     must_replace(
         p_ple,
@@ -1640,6 +1644,49 @@ _sg_register_op(
         "ngram_embedding THP allocation",
     )
     touched.append(p_ple)
+
+    # 14. SM86 Humming W8A16 FP8 draft lm_head support (VLLM_DFLASH_LM_HEAD_QUANT=fp8)
+    # Keep QWEN4_DFLASH_TAP default="mix" (block_input) for RadixArk/Qwen4-35B-A3B-Dflash2.
+    print("[14/14] Patching online/lm_head.py & online/fp8.py for SM86 Humming W8A16 FP8 draft lm_head...", flush=True)
+    p_lmh = out / "model_executor/layers/quantization/online/lm_head.py"
+    must_replace(
+        p_lmh,
+        """_LM_HEAD_METHODS: dict[str, type[OnlineLinearBase]] = {
+    "fp8": Fp8PtpcOnlineLinearMethod,
+    "nvfp4": Nvfp4WeightOnlyOnlineLinearMethod,
+}""",
+        """def _fp8_lm_head_factory() -> OnlineLinearBase:
+    from vllm.platforms import current_platform
+
+    if current_platform.is_cuda() and not current_platform.has_device_capability(89):
+        return Fp8PtpcOnlineLinearMethod(activation_quant_key=None)
+    return Fp8PtpcOnlineLinearMethod()
+
+
+_LM_HEAD_METHODS: dict[str, object] = {
+    "fp8": _fp8_lm_head_factory,
+    "nvfp4": Nvfp4WeightOnlyOnlineLinearMethod,
+}""",
+        "online/lm_head.py SM86 W8A16 fp8 factory",
+    )
+    touched.append(p_lmh)
+
+    p_fp8 = out / "model_executor/layers/quantization/online/fp8.py"
+    must_replace(
+        p_fp8,
+        """        replace_parameter(layer, "weight", qweight.t())
+        replace_parameter(layer, "weight_scale", weight_scale)
+
+        self.fp8_linear.process_weights_after_loading(layer)""",
+        """        replace_parameter(layer, "weight", qweight.t())
+        replace_parameter(layer, "weight_scale", weight_scale)
+        if isinstance(self.fp8_linear, HummingFP8ScaledMMLinearKernel):
+            layer.processed_weight_dims = (0, 1)
+
+        self.fp8_linear.process_weights_after_loading(layer)""",
+        "online/fp8.py HummingFP8ScaledMMLinearKernel processed_weight_dims",
+    )
+    touched.append(p_fp8)
 
     print(f"[verify] Byte-compiling {len(touched)} patched/added files...", flush=True)
     for fp in touched:

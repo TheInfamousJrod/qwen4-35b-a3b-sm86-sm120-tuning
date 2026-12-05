@@ -2,42 +2,48 @@
 
 First-principles vLLM optimization overlay (`Turbo v3`), multi-tier serving recipes, and verified speed + quality benchmarks for **Qwen4-35B-A3B** across consumer Ampere (`1x`, `2x`, `4x`, and `6x RTX 3090`) and Blackwell (`1x RTX 5090`) workstations.
 
-Every kernel in `build_qwen4_overlay_v3.py` is env-var-gated, CUDA-graph safe, and leaves target weights and target logits untouched. On `4x RTX 3090`, `RadixArk/Qwen4-35B-A3B-NVFP4` (`EP=4` + Turbo v3 + `DFlash2 k=7`) reaches **`581.0 tok/s`** on code (`8.64-8.80 ms/step`), **`685.2 tok/s`** aggregate on `SPEED-Bench 1k c4`, **`8,365 tok/s`** 1M cold prefill, **`0.318s`** warm 1M TTFT, and holds **`1,072,039`** unquantized BF16 KV tokens with Vision loaded, matching unquantized `6x BF16` quality (`89.63%` HumanEval+, `98.0%` GSM8K, `93.75%` CRUD-Bench, `100%` 1M needle recall).
+Every kernel in `build_qwen4_overlay_v3.py` is env-var-gated, CUDA-graph safe, and leaves target weights and target logits untouched.
+
+- **On `1x RTX 5090 (SM120 Blackwell, water-cooled, <= 575 W)`:** `RadixArk/Qwen4-35B-A3B-NVFP4` (`--moe-backend marlin` W4A16 + `vllm#72087/#72097` NVFP4 QSA KV + online FP8 `s6` + THP UVA + `DFlash2 k=7` RadixArk `mix` tap + Vision ON) hits **`639.4 tok/s`** verified `LMX reasoning-v1` (`3.76x` stock vanilla), **`538.9 tok/s`** `LMX code-v1`, **`1,418.5 tok/s`** `LMX code-v1 c4`, **`691.7 tok/s`** code archetype (`5.20-5.38 ms/step`), **`480.3 / 737.5 / 1,029.5 tok/s`** on `SPEED-Bench 1k c1/c2/c4` (`334.9` on `16k c1`), **`19,572 tok/s`** 1M cold prefill, **`492.6 tok/s`** 1M decode, **`84/84` (100%)** 1M recall, **`1,117,967`** KV tokens (`1.07x` @ 1M with Vision ON), **`0.9776` NLL** (`+0.0018` vs 6x BF16), and **`90.24%` HumanEval+** at `52 C` peak.
+- **On `4x RTX 3090 (SM86 Ampere, 2x NVLink4 pairs)`:** `RadixArk/Qwen4-35B-A3B-NVFP4` (`EP=4` + Turbo v3 + `DFlash2 k=7` + SM86 Humming W8A16 FP8 `draft_lm_head`) reaches **`619.3 tok/s`** quick-probe code (`8.70-8.76 ms/step`), **`310.2 / 508.3 / 679.9 tok/s`** on `SPEED-Bench 1k c1/c2/c4` (`190.9` on `16k c1`), **`364.9 tok/s`** `LMX code-v1` (`351.5` p50 / `367.2` mean `LMX reasoning-v1`), **`8,414 tok/s`** 1M cold prefill, **`284.4 tok/s`** 1M decode, **`0.307s`** warm 1M TTFT, and holds **`1,075,390`** unquantized BF16 KV tokens with Vision loaded (`89.63%` HumanEval+, `98.0%` GSM8K, `93.75%` CRUD-Bench, `100%` 1M recall).
 
 ---
 
-## Multi-Tier Benchmark Summary (RTX 3090 SM86)
+## Multi-Tier Benchmark Summary (RTX 3090 SM86 & RTX 5090 SM120)
 
-Reference test host: Threadripper PRO 3955WX, 256 GB 8-channel Registered ECC DDR4 @ 2667 MT/s (`~170.7 GB/s`), 6x RTX 3090 24 GB arranged in 3 direct NVLink4 pairs bridged over PCIe Gen4 (`iommu=pt pcie_aspm=off`), thermal ceiling `80 C` (highest measured peak: `75 C`).
+Reference test platforms:
+- **SM86 (RTX 3090 tiers):** Threadripper PRO 3955WX, 256 GB 8-channel Registered ECC DDR4 @ 2667 MT/s (`~170.7 GB/s`), 6x RTX 3090 24 GB arranged in 3 direct NVLink4 pairs bridged over PCIe Gen4 (`iommu=pt pcie_aspm=off`), thermal ceiling `80 C` (peak measured: `76 C`).
+- **SM120 (RTX 5090 tier):** AMD EPYC 7532, 128 GB DDR4 (`ulimit -l unlimited`), 1x water-cooled RTX 5090 32 GB (`<= 575 W` power cap, verified ECC-clean `+300 MHz` core / `+5500` mem OC, `1,813.7 GB/s` copy, peak measured: `52 C`).
 
 ### 1. Speed, Concurrency & Long-Context Scaling
 
 | Configuration (GPUs / Engine / Quant / KV / Max Ctx) | KV Pool (Tokens) | Archetypes Code / Tech / Prose (tok/s) | Step Time (ms) | SPEED-Bench 1k c1 / c2 / c4 (tok/s) | SPEED-Bench 16k c1 (tok/s) | LMX R1 / C1 (tok/s) | 10K Prefill (tok/s) | Max-Ctx Prefill / Decode / Warm TTFT | Cold & Warm Recall | Max Temp |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **1x RTX 3090 Strata `UD-IQ4_XS`** (256K int8 KV + CPU Vision + Q4_0 MTP) | 262,144 | 330.1 / **260.5** / **241.8** | 3.03* | 1-slot FIFO | 3,660 pf (16K) | 298.2 / 296.5 (pk 322.8) | 3,135 | 240K: 2,874 / 224.8 / **0.094s** | 36/36 (100%) | 64 C |
-| **2x RTX 3090 vLLM `NVFP4` v3** (480K BF16 KV + Vision + DF2 k=7) | 505,946 | 559.6 / 232.5 / 218.3 | 9.52-9.77 | 277.7 / **466.4** / 652.9 | **188.7** | 333.2 / 326.5 | 13,334 | 464K: 10,559 / **316.3** / 0.184s | 39/39 (100%) | 67 C |
+| **1x RTX 5090 vLLM `NVFP4` Marlin SM120** (1M NVFP4 QSA KV + Vision + DF2 k=7) | **1,117,967** | **691.7** / **362.9** / **374.2** | **5.20-5.38** | **480.3** / **737.5** / **1,029.5** | **334.9** | **639.4** / **538.9** (c4: 1,418.5) | **23,418** | 1M: **19,572** / **492.6** / 0.637s | 84/84 (100%) | **52 C** |
+| **1x RTX 3090 Strata `UD-IQ4_XS`** (256K int8 KV + CPU Vision + Q4_0 MTP) | 262,144 | 330.1 / 260.5 / 241.8 | 3.03* | 1-slot FIFO | 3,660 pf (16K) | 298.2 / 296.5 (pk 322.8) | 3,135 | 240K: 2,874 / 224.8 / **0.094s** | 36/36 (100%) | 64 C |
+| **2x RTX 3090 vLLM `NVFP4` v3** (480K BF16 KV + Vision + DF2 k=7 + FP8 head) | 502,854 | 559.6 / 232.5 / 222.0 | 9.52-9.88 | 298.8 / 466.4 / 658.4 | 188.7 | 352.5 / 326.5 | 13,334 | 464K: 10,559 / 316.3 / 0.182s | 39/39 (100%) | 69 C |
 | **2x RTX 3090 vLLM `NVFP4` v3** (1M FP8 KV, text-only + DF2 k=7) | 1,061,083 | - | - | - | - | 293.7 / 338.4 (pk 388.4) | - | 1M fit (`1.01x`) | - | 56 C |
-| **4x RTX 3090 vLLM `NVFP4` EP=4 v3** (1M BF16 KV + Vision + DF2 k=7) | 1,072,039 | **581.0** / 232.6 / 236.4 | **8.64-8.80** | **296.9** / 463.3 / **685.2** | 184.8 | **351.5** / 347.0 (probe 446.6) | 12,906 | 1M: 8,365 / 272.1 / **0.318s** | 42/42 (100%) | 75 C |
-| **4x RTX 3090 vLLM `FP8` EP=4 v3** (512K BF16 KV + Vision + DF2 k=7) | 743,328 | 579.4 / 209.1 / 214.4 | 9.33-9.57 | 279.7 / 440.5 / 646.2 | 174.8 | 327.3 / **347.5** | 12,421 | 496K: 10,078 / 213.1 / 0.211s | 39/39 (100%) | 72 C |
-| **4x RTX 3090 vLLM `FP8` EP=4 v3** (1M FP8 KV + Vision + DF2 k=7) | 1,404,284 | 518.7 / 198.9 / 203.1 | 9.85-10.05 | 274.8 / 444.4 / 623.0 | 183.5 | 282.8 / 321.2 (pk 362.2) | 13,122 | 1M: 8,609 / 254.5 / 0.388s | 42/42 (100%) | 74 C |
-| **6x RTX 3090 vLLM `BF16` v3** (TP2xPP3, 1M BF16 KV + Vision + MTP k=1) | 1,281,592 | 221.9 / 190.4 / 188.0 | 8.71-8.75 | 195.4 / 312.2 / 421.8 | 159.5 | 202.6 / 205.4 (pk 212.4) | **15,741** | 1M: **17,031** / 168.2 / 1.208s | 42/42 (100%) | 72 C |
+| **4x RTX 3090 vLLM `NVFP4` EP=4 v3** (1M BF16 KV + Vision + DF2 k=7 + FP8 head) | 1,075,390 | 619.3* / 252.0 / 237.1 | 8.70-8.76 | 310.2 / 508.3 / 679.9 | 190.9 | 351.5 (mean 367.2) / 364.9 | 12,906 | 1M: 8,414 / 284.4 / 0.307s | 42/42 (100%) | 76 C |
+| **4x RTX 3090 vLLM `FP8` EP=4 v3** (512K BF16 KV + Vision + DF2 k=7 + FP8 head) | 747,123 | 581.4 / 231.4 / 216.0 | 9.15-9.35 | 279.7 / 440.5 / 646.2 | 174.8 | 327.3 / 362.8 | 12,421 | 496K: 10,078 / 213.1 / 0.211s | 39/39 (100%) | 72 C |
+| **4x RTX 3090 vLLM `FP8` EP=4 v3** (1M FP8 KV + Vision + DF2 k=7 + FP8 head) | 1,410,831 | 526.2 / 198.9 / 213.6 | 9.68-9.99 | 274.8 / 444.4 / 623.0 | 183.5 | 303.1 (mean 339.6) / 321.2 | 13,122 | 1M: 8,609 / 254.5 / 0.388s | 42/42 (100%) | 74 C |
+| **6x RTX 3090 vLLM `BF16` v3** (TP2xPP3, 1M BF16 KV + Vision + MTP k=1) | 1,281,592 | 221.9 / 190.4 / 188.0 | 8.71-8.75 | 195.4 / 312.2 / 421.8 | 159.5 | 202.6 / 205.4 (pk 212.4) | 15,741 | 1M: 17,031 / 168.2 / 1.208s | 42/42 (100%) | 72 C |
 
-*For Strata, `3.03 ms` is effective per-output-token latency including native MTP acceptance; all vLLM rows show verifier step time (`ms/step`).
-*Vanilla vLLM baselines (no spec, stock collectives, no Turbo v3): `4x-FP8` (`146.0 tok/s`, `6.84 ms/step`, `SB 1k=138.9/236.2/413.3`), `2x-NVFP4` (`142.1 tok/s`, `7.04 ms/step`), `6x-BF16` (`122.1 tok/s`, `8.19 ms/step`, `SB 1k=116.7/210.5/322.0`).
-*DFlash2 tap note: Keep the default `QWEN4_DFLASH_TAP=mix` (`block_input`) for `RadixArk/Qwen4-35B-A3B-Dflash2`. Live A/B testing on `4x RTX 3090` confirmed that switching to `streams_mean` (the tap used by upstream `vllm#66787` for `Qwen3.8-Flash-Next`) regresses `RadixArk/Qwen4-35B-A3B-Dflash2` acceptance length by 16-28% across code, reasoning, and prose.
-*`1x RTX 5090 (SM120 Blackwell)` Qwen4-35B-A3B tuning recipes and verified benchmark rows will be added in a follow-up commit once validation completes.*
+*For Strata, `3.03 ms` is effective per-output-token latency including native MTP acceptance; all vLLM rows show verifier step time (`ms/step`). On `4x RTX 3090 NVFP4`, `619.3` is the quick A/B code probe (`581.0` full-suite code baseline).
+*Vanilla vLLM baselines (no spec, stock collectives, stock clocks): `1x 5090 NVFP4` (`170.1 tok/s`, `5.88 ms/step`, `184K` BF16 KV), `4x 3090 FP8` (`146.0 tok/s`, `6.84 ms/step`, `SB 1k=138.9/236.2/413.3`), `2x 3090 NVFP4` (`142.1 tok/s`, `7.04 ms/step`), `6x 3090 BF16` (`122.1 tok/s`, `8.19 ms/step`, `SB 1k=116.7/210.5/322.0`).
+*DFlash2 tap note: Keep `QWEN4_DFLASH_TAP=mix` (`block_input`) for `RadixArk/Qwen4-35B-A3B-Dflash2` on BOTH SM86 and SM120. Live A/B testing proved that `streams_mean` (`vllm#66787`, trained for `Qwen3.8-Flash-Next`) regresses `RadixArk` Qwen4 DFlash2 by 16-28% on SM86 and by >50% on SM120 (`720.8 -> 348.3 tok/s` code).
 
 ### 2. Precision Ladder & Quality Gate
 
 | Configuration | Precision (Weights / KV) | Mean NLL (vs 6x BF16) | MMLU-1140 | GSM8K-200 / LMX Shard | HumanEval+ (164Q) | CRUD-Bench | Goldens | Tool / Parallel / JSON / Vision |
 |---|---|---|---|---|---|---|---|---|
-| **6x Qwen4 `BF16` Vanilla (Ref)** | BF16 / BF16 | **0.9758** (ref) | 72.89% (831/1140) | 97.5% (LMX 97.06%) | 147/164 (89.63%) | - | 14/14 | PASS / PASS / PASS / PASS |
-| **6x Qwen4 `BF16` Turbo v3** | BF16 / BF16 | **0.9762** (+0.0004) | 72.72% (829/1140) | 98.5% (LMX 97.06%) | **148/164 (90.24%)** | - | 14/14 (v3 13/14) | PASS / PASS / PASS / PASS |
-| **4x Qwen4 `FP8` EP=4 v3 (512K)** | FP8 / BF16 | 0.9795 (EP4 0.9852) | **73.16%** (834/1140) | 98.0% (LMX 99.01%) | 146/164 (89.02%) | 7/8 (87.5%) | 14/14 | PASS / PASS / PASS / PASS |
-| **4x Qwen4 `FP8` EP=4 v3 (1M)** | FP8 / FP8 | 0.9849 (EP4 0.9933) | 72.46% (826/1140) | 97.0% | 145/164 (88.41%) | - | 14/14 (v3 13/14) | PASS / PASS / PASS / PASS |
-| **4x Qwen4 `NVFP4` EP=4 v3 (1M)** | NVFP4* / BF16 | 0.9825 (+0.0067) | 72.46% (826/1140) | 98.0% | 147/164 (89.63%) | **15/16 (93.75%)** | 13/14 | PASS / PASS / PASS / PASS |
-| **2x Qwen4 `NVFP4` v3 (480K)** | NVFP4* / BF16 | 0.9833 (+0.0075) | 72.72% (829/1140) | **99.0%** (0 invalid) | 147/164 (89.63%) | **8/8 (100.0%)** | 14/14 | PASS / PASS / PASS / PASS |
-| **1x Qwen4 `Strata` `UD-IQ4_XS`** | IQ4_XS / int8 | n/a (no `/completions`) | n/a | **99.01%** (100/101) | 143/164 (87.20%) | **8/8 (100.0%)** | 14/14 | PASS / PASS / PASS / PASS |
+| **6x 3090 `BF16` Vanilla (Ref)** | BF16 / BF16 | **0.9758** (ref) | 72.89% (831/1140) | 97.5% (LMX 97.06%) | 147/164 (89.63%) | - | 14/14 | PASS / PASS / PASS / PASS |
+| **6x 3090 `BF16` Turbo v3** | BF16 / BF16 | **0.9762** (+0.0004) | 72.72% (829/1140) | 98.5% (LMX 97.06%) | **148/164 (90.24%)** | - | 14/14 (v3 13/14) | PASS / PASS / PASS / PASS |
+| **1x 5090 `NVFP4` Marlin SM120 (1M)** | NVFP4*+FP8s6 / NVFP4 | **0.9776** (+0.0018) | **74.91%** (854/1140) | 98.0% (LMX 97.03%) | **148/164 (90.24%)** | n/a (bare-metal) | **14/14** | PASS / PASS / PASS / PASS |
+| **4x 3090 `FP8` EP=4 v3 (512K)** | FP8 / BF16 | 0.9795 (EP4 0.9856) | 73.16% (834/1140) | 98.0% (LMX 99.01%) | 146/164 (89.02%) | 7/8 (87.5%) | 14/14 | PASS / PASS / PASS / PASS |
+| **4x 3090 `FP8` EP=4 v3 (1M)** | FP8 / FP8 | 0.9844 | 72.46% (826/1140) | 97.0% | 145/164 (88.41%) | - | 14/14 | PASS / PASS / PASS / PASS |
+| **4x 3090 `NVFP4` EP=4 v3 (1M)** | NVFP4* / BF16 | 0.9805 (+0.0047) | 72.46% (826/1140) | 98.0% | 147/164 (89.63%) | **15/16 (93.75%)** | **14/14** | PASS / PASS / PASS / PASS |
+| **2x 3090 `NVFP4` v3 (480K)** | NVFP4* / BF16 | 0.9833 (+0.0075) | 72.72% (829/1140) | **99.0%** (0 invalid) | 147/164 (89.63%) | **8/8 (100.0%)** | 14/14 | PASS / PASS / PASS / PASS |
+| **1x 3090 `Strata` `UD-IQ4_XS`** | IQ4_XS / int8 | n/a (no `/completions`) | n/a | **99.01%** (100/101) | 143/164 (87.20%) | **8/8 (100.0%)** | 14/14 | PASS / PASS / PASS / PASS |
 
 *`RadixArk/Qwen4-35B-A3B-NVFP4` quantizes only the 256 routed MoE experts (`16.88 GiB`, `group_size=16`) while keeping all attention (Gated DeltaNet + QSA), embeddings, `lm_head`, HyperConnections, router, and shared expert in unquantized BF16 (`5.26 GiB`). On SM86, Marlin runs W4A16 with full 16-bit activations, which is why NVFP4 matches 6x BF16 across HumanEval+, MMLU-1140, and GSM8K.
 
@@ -57,8 +63,21 @@ Live `torch.profiler` traces on `2x RTX 3090 NVFP4 + DFlash2 k=7` showed `98.7%`
    - **Fix (`VLLM_SM86_FUSED_SHARED_GATE=1`):** Single Triton custom op `sm86_fused_shared_gate_mul`, cutting 120 kernel launches/step and removing Marlin SM contention.
 4. **4 KB page allocation on the 20-40 GB CPU-pinned PLE table (`21.4s` startup stall + TLB pressure):**
    - **Fix (`VLLM_QWEN4_PLE_THP=1`):** Wires `mmap + MADV_HUGEPAGE + cudaHostRegister` into `Qwen4ExpPLEPinnedHostEmbedding`, dropping host allocation from `21.4s` to `1.9s` (`11x` faster boot) with 2 MB hugepage backing (`AnonHugePages: 20 GB`).
+5. **SM86 W8A16 Humming FP8 `draft_lm_head` (`VLLM_DFLASH_LM_HEAD_QUANT=fp8`):** Stock vLLM `online/lm_head.py` rejected `fp8` on SM86 because `Fp8PtpcOnlineLinearMethod` defaulted to SM89+ per-token FP8 activations, and weight-only `activation_quant_key=None` hit an upstream transpose stride bug in `online/fp8.py` (missing `layer.processed_weight_dims = (0, 1)` for `HummingFP8ScaledMMLinearKernel`).
+   - **Fix (built into `build_qwen4_overlay_v3.py`):** Fixes both upstream bugs (7 lines total), unlocking W8A16 FP8 `draft_lm_head` on RTX 3090. Compared to 4-bit `nvfp4` draft head and shared BF16 head, it matches `nvfp4` step latency (`8.70-8.76` vs `8.89-8.98 ms/step` shared BF16), eliminates 4-bit draft head acceptance drag (`+4.5%` to `+9.7%` on `SPEED-Bench 1k c1/c2`, `+5.2%` `LMX code-v1` on `4x NVFP4`, `+5.8%` `LMX reasoning-v1` on `2x NVFP4` to `352.5 tok/s`), and frees `+3.4K` to `+6.5K` KV tokens on 4x setups while leaving target weights and logits untouched (`NLL 0.9805`).
 
 **Leave-one-in ablation on `2x RTX 3090 NVFP4`:** Every single kernel improved step latency monotonically: `10.28 -> 10.15 -> 9.94 -> 9.91 ms/step`, while `c4` aggregate jumped `+94 tok/s` to `954.3 tok/s`.
+
+---
+
+## First-Principles SM120 Blackwell (1x RTX 5090) Engineering
+
+Full step-by-step bare-metal instructions live in [`sm120/SM120_RTX5090_RECIPE.md`](./sm120/SM120_RTX5090_RECIPE.md). Four findings explain how `1x RTX 5090` hits `639.4 tok/s` LMX `reasoning-v1` and full `1M` context with Vision ON:
+
+1. **`--moe-backend marlin` (W4A16) beats `flashinfer_b12x` (W4A4) at decode (`c=1..4`):** With 256 routed experts (~1 token/expert at low batch), decode is strictly memory-bandwidth bound. Marlin W4A16 skips FP4 activation quantization and routing overhead, cutting verifier step time (`5.68 -> 5.26 ms`), dropping power (`-35 W`), lifting DFlash2 acceptance (`+10.5%`, since BF16 activations match the drafter's training target), and slashing NLL drift `12x` (`0.9970 -> 0.9776`, only `+0.0018` above `6x BF16`).
+2. **RadixArk `mix` tap (`block_input.clone()`) vs `_hc_stream_mean`:** Fixing the tap from `streams_mean` to `mix` jumped SM120 code decode from `348.3` to `720.8 tok/s` (`+107%`) and `c=4` aggregate by `+168.8%` at identical step latency.
+3. **1M Context + Vision on 32 GB (`1,117,967` KV tokens):** Combining `vllm#72087` (SM120 Triton NVFP4 QSA KV), `vllm#72097` (`customize_spec` fixing `43.75%` KV page padding waste), hybrid online FP8 `s6` dense projections (Triton W8A16 for `M <= 24`, Cutlass W8A8 for prefill), and bit-exact THP UVA offload (`19.07 GiB` PLE + `embed_tokens` + DFlash2 selector) fits `1,117,967` KV tokens with Vision ON (`1,351,198` KV tokens text-only). By contrast, official `Qwen/Qwen4-35B-A3B-FP8` requires `36.12-36.95 GiB` of GPU weights after CPU PLE offload and overflows a 32 GB card before KV cache.
+4. **ECC-Clean Overclock Validation (`tools/tune_5090_clocks.py` + `tools/check_sustained_jitter.py`):** On a water-cooled card capped strictly at `<= 575 W`, `+300 MHz` core / `+5500` GDDR7 (`1,813.7 GB/s` vs `1,525.6 GB/s` stock) held `189.95 steps/s` median across 8x384 sustained greedy decodes with `1.08 st/s` (`0.57%`) total spread at `41-52 C`, proving zero silent GDDR7 ECC replays.
 
 ---
 
@@ -110,6 +129,8 @@ All launch scripts live under [`examples/`](./examples/) and use placeholder pat
 
 | Script | Tier | Model & Quant | Context / KV | Vision |
 |---|---|---|---|---|
+| [`examples/launch-1x-5090-nvfp4-1m-vision.sh`](./examples/launch-1x-5090-nvfp4-1m-vision.sh) | `1x RTX 5090` | `RadixArk/Qwen4-35B-A3B-NVFP4` (Marlin + FP8 `s6` + DF2 k=7) | **1M** `NVFP4` QSA KV | Yes |
+| [`examples/launch-1x-5090-nvfp4-1m-textonly.sh`](./examples/launch-1x-5090-nvfp4-1m-textonly.sh) | `1x RTX 5090` | `RadixArk/Qwen4-35B-A3B-NVFP4` (Marlin + FP8 `s6` + DF2 k=7) | **1M** (`1.35M` pool) `NVFP4` KV | Text-only |
 | [`examples/launch-1x-3090-strata-iq4xs.sh`](./examples/launch-1x-3090-strata-iq4xs.sh) | `1x RTX 3090` | Strata `UD-IQ4_XS` + Q4_0 MTP | 256K `int8` KV | CPU (`strata-vision`) |
 | [`examples/launch-2x-3090-nvfp4-480k-bf16kv.sh`](./examples/launch-2x-3090-nvfp4-480k-bf16kv.sh) | `2x RTX 3090` | `RadixArk/Qwen4-35B-A3B-NVFP4` + DF2 k=7 | 480K `BF16` KV | Yes |
 | [`examples/launch-2x-3090-nvfp4-1m-fp8kv.sh`](./examples/launch-2x-3090-nvfp4-1m-fp8kv.sh) | `2x RTX 3090` | `RadixArk/Qwen4-35B-A3B-NVFP4` + DF2 k=7 | **1M** `FP8` KV | Text-only |
@@ -122,8 +143,10 @@ All launch scripts live under [`examples/`](./examples/) and use placeholder pat
 
 ---
 
-## Companion Repositories
+## Companion Repositories & Mirrors
 
+- **Interactive Hardware x Model Benchmark Hub:** [GitHub Repo](https://github.com/TheInfamousJrod/local-llm-hardware-benchmarks) | [Live GitHub Pages](https://theinfamousjrod.github.io/local-llm-hardware-benchmarks/) | [Live HF Space](https://huggingface.co/spaces/ronburgundyswanson/local-llm-hardware-benchmarks) | [HF Benchmark Dataset](https://huggingface.co/datasets/ronburgundyswanson/local-llm-hardware-benchmarks-data)
+- **Hugging Face Mirror & Collection:** [`ronburgundyswanson/qwen4-35b-a3b-sm86-sm120-tuning`](https://huggingface.co/datasets/ronburgundyswanson/qwen4-35b-a3b-sm86-sm120-tuning) | [Full Toolkit Collection](https://huggingface.co/collections/ronburgundyswanson/local-llm-hardware-benchmarks-and-vllm-tuning-toolkits-6b1474aa4df96aab3c8ed7f6)
 - **User-space NVLink-pair & Pure-PCIe collectives (`TP2`/`TP4`/`TP8`, PP-safe):** [`TheInfamousJrod/vllm-nvlink-pair-comm`](https://github.com/TheInfamousJrod/vllm-nvlink-pair-comm)
 - **End-to-end speed, long-context & quality benchmark harness:** [`TheInfamousJrod/vllm-honest-bench-speed-and-quality-tests`](https://github.com/TheInfamousJrod/vllm-honest-bench-speed-and-quality-tests)
 - **Inkling-2-Mini SM86 (RTX 3090) lossless tuning:** [`TheInfamousJrod/inkling2-sm86-lossless-tuning`](https://github.com/TheInfamousJrod/inkling2-sm86-lossless-tuning)

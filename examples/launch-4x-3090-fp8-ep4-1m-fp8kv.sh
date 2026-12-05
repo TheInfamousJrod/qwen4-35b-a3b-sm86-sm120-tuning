@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Tier 3 Official FP8 (1M FP8 KV): 4x RTX 3090 (2x NVLink4 pairs over PCIe, 96 GB SM86)
 # Qwen/Qwen4-35B-A3B-FP8 + EP=4 + Turbo v3 + DFlash2 k=7 + 1M FP8 KV (1,404,284 KV tokens) + Vision
-# Verified: 518.7 code / 198.9 tech / 203.1 prose tok/s (9.85-10.05 ms/step), LMX C1 321.2 (peak 362.2),
-#           SPEED-Bench 1k 274.8/444.4/623.0, 16k 183.5, 1M cold prefill 8,609 tok/s, 42/42 (100%) 1M recall
+# Verified: 526.2 code / 194.4 tech / 213.6 prose tok/s (9.68-9.99 ms/step), LMX R1 303.1 (mean 339.6) / C1 321.2,
+#           1,410,831 FP8 KV tokens, 1M cold prefill 8,609 tok/s, 42/42 (100%) 1M recall
 set -euo pipefail
 
 GPUS="${GPUS:-0,1,2,3}"
@@ -30,7 +30,7 @@ docker run -d --name qwen4-4x-fp8-ep4-1m \
   -e VLLM_TP4_AG_CE_MIN_BYTES=262144 \
   -e VLLM_TP4_BLOCKS_AG=8 \
   -e VLLM_TP4_BLOCKS_HIER=32 \
-  -e VLLM_DFLASH_LM_HEAD_QUANT=nvfp4 \
+  -e VLLM_DFLASH_LM_HEAD_QUANT=fp8 \
   -e VLLM_GREEDY_LOCAL_ARGMAX=1 \
   -e VLLM_FUSED_TOPK_AG=1 \
   -e VLLM_FAST_TEXT_EMBEDS=1 \
