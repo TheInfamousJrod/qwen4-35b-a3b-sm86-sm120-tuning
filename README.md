@@ -4,10 +4,10 @@ First-principles vLLM optimization overlays (`Turbo v4` + `Turbo v3` for SM86, M
 
 Every kernel in `build_qwen4_overlay_v4.py` and `build_qwen4_overlay_v3.py` is env-var-gated and CUDA-graph safe, keeping the target `lm_head` and KV cache unquantized BF16 on SM86 while scaling cleanly from `1x` to `6x` GPUs.
 
-- **On `1x RTX 5090 (SM120 Blackwell, water-cooled, <= 575 W)`:** `RadixArk/Qwen4-35B-A3B-NVFP4` (`--moe-backend marlin` W4A16 + `vllm#72087/#72097` NVFP4 QSA KV + online FP8 `s6` + THP UVA + `DFlash2 k=7` RadixArk `mix` tap + Vision ON) hits **`639.4 tok/s`** verified `LMX reasoning-v1` (`3.76x` stock vanilla), **`538.9 tok/s`** `LMX code-v1`, **`1,418.5 tok/s`** `LMX code-v1 c4`, **`691.7 tok/s`** code archetype (`5.20-5.38 ms/step`), **`480.3 / 737.5 / 1,029.5 tok/s`** on `SPEED-Bench 1k c1/c2/c4` (`334.9` on `16k c1`), **`19,572 tok/s`** 1M cold prefill, **`492.6 tok/s`** 1M decode, **`84/84` (100%)** 1M recall, **`1,117,967`** KV tokens (`1.07x` @ 1M with Vision ON), **`0.9776` NLL** (`+0.0018` vs 6x BF16), and **`90.24%` HumanEval+** at `52 C` peak.
-- **On `4x RTX 3090 (SM86 Ampere, 2x NVLink4 pairs, Wave 2 Turbo v4)`:** `RadixArk/Qwen4-35B-A3B-NVFP4` (`EP=4` + Turbo v4 `w8dense` INT8 + single-launch `hcfuse` + `hc_combine_norm v2` + `gdn86/qsa86` + SM86 Humming W8A16 FP8 `draft_lm_head` + `DFlash2 k=7`) breaks the sub-8 ms barrier at **`7.73-7.87 ms/step`** (`-0.90 ms/step` vs Turbo v3), delivering **`634.3 tok/s`** full-suite code (`680.1` probe), **`334.1 / 542.0 / 706.4 tok/s`** on `SPEED-Bench 1k c1/c2/c4` (`206.2` on `16k c1`), APPROVED LocalMaxxing **`367.5 tok/s` `reasoning-v1`** / **`439.8 tok/s` `code-v1`** (`+74.9 tok/s` over Turbo v3), **`398.8 tok/s`** 1M decode (`0.366s` warm 1M TTFT), **`1,134,607`** lossless BF16 KV tokens with Vision loaded (`+59K` over v3), **`73.86%` MMLU-1140**, **`98.5%` GSM8K-200**, **`91.46%` HumanEval+ (`150/164`)**, and **`84/84` (100%)** 1M recall at `75 C` max.
-- **On `2x RTX 3090 (SM86 Ampere, 1x NVLink4 pair, Wave 2 Turbo v4)`:** Unlocks full **`512K` lossless BF16 KV (`601,998` tokens, `1.15x` @ 512K) + Vision ON** (up from 480K in Turbo v3) at **`7.84-8.04 ms/step`**, APPROVED LocalMaxxing **`370.0 R1 / 411.0 C1`**, **`339.8 / 526.9 / 679.0 tok/s`** `SPEED-Bench 1k c1/c2/c4` (`208.4` on `16k c1`), **`385.6 tok/s`** 496K decode (`0.231s` warm TTFT), **`74.30%` MMLU-1140**, **`99.0%` GSM8K-200**, and **`78/78` (100%)** 496K recall at `68 C` max.
-- **On `4x RTX 3090 Unquantized BF16 (Wave 2 Turbo v4, 0 target quant)`:** Runs official `Qwen/Qwen4-35B-A3B` completely unquantized with **`64K` lossless BF16 KV (`73,777` tokens) + Vision ON + DFlash2** and zero OOMs, hitting **`475.4 tok/s`** code (`10.41-10.82 ms/step`), APPROVED **`288.1 R1 / 288.3 C1`**, **`0.9790` NLL**, and **`48/48` (100%)** 48K recall at `68 C` max.
+- **On `1x RTX 5090 (SM120 Blackwell, water-cooled, <= 575 W, +300 MHz / +5500 GDDR7)`:** `RadixArk/Qwen4-35B-A3B-NVFP4` (`--moe-backend marlin` W4A16 + `vllm#72087/#72097` NVFP4 QSA KV + online FP8 `s6` + THP UVA + `DFlash2 k=7` RadixArk `mix` tap + Vision ON) hits **`639.4 tok/s`** verified `LMX reasoning-v1` (`3.76x` stock vanilla), **`615.8 tok/s`** `LMX code-v1`, **`1,420.1 tok/s`** `LMX code-v1 c4`, **`691.7 tok/s`** code archetype (`5.25-5.26 ms/step`), **`511.1 / 737.5 / 1,029.5 tok/s`** on `SPEED-Bench 1k c1/c2/c4` (`349.7` on `16k c1`), **`19,572 tok/s`** 1M cold prefill, **`492.6 tok/s`** 1M decode (`433.3` LMX `1,008K` KV), **`84/84` (100%)** 1M recall, **`1,137,242`** KV tokens (`1.08x` @ 1M with Vision ON), **`0.9740-0.9776` NLL** (matching 6x BF16 `0.9758`), and **`90.24%` HumanEval+** at `40-52 C` peak. Daily `450 W eff` undervolt (`+350/3000`) retains `99.5%` of `575 W` `R4` speed at `-65 to -81 W`.
+- **On `4x RTX 3090 (SM86 Ampere, 2x NVLink4 pairs, Zagitta/gpu-unlock + Wave 2 Turbo v4 + OC +120/+2200)`:** `RadixArk/Qwen4-35B-A3B-NVFP4` (`EP=4` + Turbo v4 `w8dense` INT8 + single-launch `hcfuse` + `hc_combine_norm v2` + `gdn86/qsa86` + SM86 Humming W8A16 FP8 `draft_lm_head` + `DFlash2 k=7`) hits **`7.35-7.40 ms/step`** (`7.73-7.87 ms` stock clocks), delivering **`634.3 tok/s`** full-suite code (`680.1` probe), **`362.2 / 581.9 / 765.5 tok/s`** on `SPEED-Bench 1k c1/c2/c4` (`212.8` on `16k c1`), APPROVED LocalMaxxing **`398.5 tok/s` `reasoning-v1`** / **`455.1 tok/s` `code-v1`** / **`1,054.0 tok/s` `code-v1 c4`**, **`398.8 tok/s`** 1M decode (`0.366s` warm 1M TTFT), **`1,134,607`** lossless BF16 KV tokens with Vision loaded, **`73.86%` MMLU-1140**, **`98.5%` GSM8K-200**, **`91.46%` HumanEval+ (`150/164`)**, and **`84/84` (100%)** 1M recall (`69 C` core / `84 C` BAR0 GDDR6X junction, `0` Xids).
+- **On `2x RTX 3090 (SM86 Ampere, 1x NVLink4 pair, Zagitta/gpu-unlock + Wave 2 Turbo v4 + OC +120/+2200)`:** Unlocks full **`512K` lossless BF16 KV (`601,998` tokens, `1.15x` @ 512K) + Vision ON** at **`7.44-7.58 ms/step`**, APPROVED LocalMaxxing **`394.9 R1 / 417.6 C1 / 948.0 C4`**, **`358.1 / 543.7 / 676.7 tok/s`** `SPEED-Bench 1k c1/c2/c4` (`220.9` on `16k c1`), **`385.6 tok/s`** 496K decode (`0.231s` warm TTFT), **`74.30%` MMLU-1140**, **`99.0%` GSM8K-200**, and **`78/78` (100%)** 496K recall (`62 C` core / `86 C` BAR0 junc, `0` Xids).
+- **On `4x RTX 3090 Unquantized BF16 (Wave 2 Turbo v4 + OC +120/+2200, 0 target quant)`:** Runs official `Qwen/Qwen4-35B-A3B` completely unquantized with **`64K` lossless BF16 KV (`73,777` tokens) + Vision ON + DFlash2** and zero OOMs, hitting **`475.4+ tok/s`** code (`9.79-10.10 ms/step`), APPROVED **`343.5 R1 (+19.2%) / 342.6 C1 (+18.8%)`**, **`0.9790-0.9817` NLL**, and **`48/48` (100%)** 48K recall (`67 C` core / `82 C` BAR0 junc).
 
 ---
 
@@ -61,7 +61,7 @@ Reference test platforms:
 
 ## Wave 2 SM86 Turbo v4 Engineering (`build_qwen4_overlay_v4.py`)
 
-Turbo v4 builds on Turbo v3 (`VLLM_QWEN4_PLE_THP=1`, `QWEN4_DFLASH_TAP=mix`, SM86 Humming W8A16 FP8 `draft_lm_head`) and adds six new SM86 kernels (integrating `lulakien/qwen4-35b-3090-recipe` W8/GDN/QSA foundations alongside upstream `vllm#72079` and `vllm#70473`):
+Turbo v4 builds on Turbo v3 (`VLLM_QWEN4_PLE_THP=1`, `QWEN4_DFLASH_TAP=mix`, SM86 Humming W8A16 FP8 `draft_lm_head`) and adds six new SM86 kernels (integrating [`lulakien/qwen4-35b-a3b-2x3090`](https://github.com/lulakien/qwen4-35b-a3b-2x3090) W8/GDN/QSA foundations alongside upstream `vllm#72079` and `vllm#70473`):
 
 1. **Online per-channel INT8 W8A16 dense projections (`QWEN4_W8=gdn,qsa,hc,shared,mtpfc`):** Compresses narrow BF16 dense projections (`gdn`, `qsa`, `hc`, `shared`, `mtpfc`) at load time using symmetric per-channel INT8 with BF16 activations (target `lm_head` and KV cache stay 100% BF16). Cuts weight-fetch bandwidth across 40 layers, drops verifier step time by `-0.55 ms/step`, and expands lossless BF16 KV capacity by `+59,217` tokens on 4x (`1,134,607` @ 1M) and `+99,144` tokens on 2x (`601,998` @ 512K).
    - **Why INT8 beats `vllm#72110` on SM86:** Upstream `vllm#72110` quantizes HyperConnection projections to FP8, which requires SM89+ native FP8 tensor cores and is unavailable on RTX 3090. Per-channel INT8 W8A16 gives higher mantissa precision (`8-bit` vs `E4M3`) and runs natively on SM86 via fused Triton/CUTLASS kernels.
@@ -138,17 +138,17 @@ Full step-by-step bare-metal instructions live in [`sm120/SM120_RTX5090_RECIPE.m
 
 ### 1a. Build the Wave 2 Turbo v4 Overlay (Recommended for `2x`/`4x RTX 3090`)
 
-Clone this repo alongside [`TheInfamousJrod/vllm-nvlink-pair-comm`](https://github.com/TheInfamousJrod/vllm-nvlink-pair-comm) and `lulakien/qwen4-35b-3090-recipe` (for the W8/GDN/QSA SM86 Triton helpers):
+Clone this repo alongside [`TheInfamousJrod/vllm-nvlink-pair-comm`](https://github.com/TheInfamousJrod/vllm-nvlink-pair-comm) and [`lulakien/qwen4-35b-a3b-2x3090`](https://github.com/lulakien/qwen4-35b-a3b-2x3090) (for the W8/GDN/QSA SM86 Triton helpers):
 
 ```bash
 git clone https://github.com/TheInfamousJrod/qwen4-35b-a3b-sm86-sm120-tuning.git
 git clone https://github.com/TheInfamousJrod/vllm-nvlink-pair-comm.git
-git clone https://github.com/lulakien/qwen4-35b-3090-recipe.git
+git clone https://github.com/lulakien/qwen4-35b-a3b-2x3090.git
 
 python3 qwen4-35b-a3b-sm86-sm120-tuning/build_qwen4_overlay_v4.py \
   --from-image vllm/vllm-openai:qwen4 \
   --out /path/to/qwen4-opt-v4 \
-  --lulakien-repo ./qwen4-35b-3090-recipe \
+  --lulakien-repo ./qwen4-35b-a3b-2x3090 \
   --nvlink-repo ./vllm-nvlink-pair-comm
 ```
 
@@ -192,6 +192,7 @@ All launch scripts live under [`examples/`](./examples/) and use placeholder pat
 
 - **Interactive Hardware x Model Benchmark Hub:** [GitHub Repo](https://github.com/TheInfamousJrod/local-llm-hardware-benchmarks) | [Live GitHub Pages](https://theinfamousjrod.github.io/local-llm-hardware-benchmarks/) | [Live HF Space](https://huggingface.co/spaces/ronburgundyswanson/local-llm-hardware-benchmarks) | [HF Benchmark Dataset](https://huggingface.co/datasets/ronburgundyswanson/local-llm-hardware-benchmarks-data)
 - **Hugging Face Mirror & Collection:** [`ronburgundyswanson/qwen4-35b-a3b-sm86-sm120-tuning`](https://huggingface.co/datasets/ronburgundyswanson/qwen4-35b-a3b-sm86-sm120-tuning) | [Full Toolkit Collection](https://huggingface.co/collections/ronburgundyswanson/local-llm-hardware-benchmarks-and-vllm-tuning-toolkits-6b1474aa4df96aab3c8ed7f6)
+- **LLM GPU Overclocking, V/F Undervolting, BAR0 GDDR6X Telemetry & 30-Min Soak Toolkit:** [`TheInfamousJrod/llm-gpu-oc-undervolt-toolkit`](https://github.com/TheInfamousJrod/llm-gpu-oc-undervolt-toolkit) | [HF Mirror](https://huggingface.co/datasets/ronburgundyswanson/llm-gpu-oc-undervolt-toolkit)
 - **User-space NVLink-pair & Pure-PCIe collectives (`TP2`/`TP4`/`TP8`, PP-safe):** [`TheInfamousJrod/vllm-nvlink-pair-comm`](https://github.com/TheInfamousJrod/vllm-nvlink-pair-comm)
 - **End-to-end speed, long-context & quality benchmark harness:** [`TheInfamousJrod/vllm-honest-bench-speed-and-quality-tests`](https://github.com/TheInfamousJrod/vllm-honest-bench-speed-and-quality-tests)
 - **Inkling-2-Mini SM86 (RTX 3090) lossless tuning:** [`TheInfamousJrod/inkling2-sm86-lossless-tuning`](https://github.com/TheInfamousJrod/inkling2-sm86-lossless-tuning)
