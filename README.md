@@ -65,7 +65,7 @@ Reference test platforms:
 | **2x 3090 `NVFP4` v3 (480K)** | NVFP4* / BF16 | 0.9833 (+0.0075) | 72.72% (829/1140) | **99.0%** (0 invalid) | 147/164 (89.63%) | **8/8 (100.0%)** | 14/14 | PASS / PASS / PASS / PASS |
 | **1x 3090 `Strata` `UD-IQ4_XS`** | IQ4_XS / int8 | n/a (no `/completions`) | n/a | **99.01%** (100/101) | 143/164 (87.20%) | **8/8 (100.0%)** | 14/14 | PASS / PASS / PASS / PASS |
 
-*`RadixArk/Qwen4-35B-A3B-NVFP4` quantizes only the 256 routed MoE experts (`16.88 GiB`, `group_size=16`) while keeping all attention (Gated DeltaNet + QSA), embeddings, `lm_head`, HyperConnections, router, and shared expert in unquantized BF16 (`5.26 GiB`). On SM86, Marlin runs W4A16 with full 16-bit activations. In Turbo v4, online per-channel INT8 W8A16 (`QWEN4_W8=gdn,qsa,hc,shared,mtpfc`) quantizes only those narrow dense projections on load (leaving target `lm_head`, embeddings, and KV cache untouched BF16), freeing ~59-99K extra BF16 KV tokens while improving MMLU (`+1.14 pp` on 4x, `74.30%` on 2x) and HumanEval+ (`91.46%`).
+*`RadixArk/Qwen4-35B-A3B-NVFP4` quantizes only the 256 routed MoE experts (`16.88 GiB`, `group_size=16`) while keeping all attention (Gated DeltaNet + QSA), embeddings, `lm_head`, HyperConnections, router, and shared expert in unquantized BF16 (`5.26 GiB`). On SM86, Marlin runs W4A16 with full 16-bit activations. In Turbo v4, online per-channel INT8 W8A16 (`QWEN4_W8=gdn,qsa,hc,shared`) quantizes only those narrow dense projections on load (leaving target `lm_head`, embeddings, and KV cache untouched BF16), freeing ~59-99K extra BF16 KV tokens while improving MMLU (`+1.14 pp` on 4x, `74.30%` on 2x) and HumanEval+ (`91.46%`).
 
 ---
 
@@ -73,7 +73,7 @@ Reference test platforms:
 
 Turbo v4 builds on Turbo v3 (`VLLM_QWEN4_PLE_THP=1`, `QWEN4_DFLASH_TAP=mix`, SM86 Humming W8A16 FP8 `draft_lm_head`) and adds six new SM86 kernels (integrating [`lulakien/qwen4-35b-a3b-2x3090`](https://github.com/lulakien/qwen4-35b-a3b-2x3090) W8/GDN/QSA foundations alongside upstream `vllm#72079` and `vllm#70473`):
 
-1. **Online per-channel INT8 W8A16 dense projections (`QWEN4_W8=gdn,qsa,hc,shared,mtpfc`):** Compresses narrow BF16 dense projections (`gdn`, `qsa`, `hc`, `shared`, `mtpfc`) at load time using symmetric per-channel INT8 with BF16 activations (target `lm_head` and KV cache stay 100% BF16). Cuts weight-fetch bandwidth across 40 layers, drops verifier step time by `-0.55 ms/step`, and expands lossless BF16 KV capacity by `+59,217` tokens on 4x (`1,134,607` @ 1M) and `+99,144` tokens on 2x (`601,998` @ 512K).
+1. **Online per-channel INT8 W8A16 dense projections (`QWEN4_W8=gdn,qsa,hc,shared`):** Compresses narrow BF16 dense projections (`gdn`, `qsa`, `hc`, `shared`; optional `mtpfc` applies only to MTP drafters, not DFlash2) at load time using symmetric per-channel INT8 with BF16 activations (target `lm_head` and KV cache stay 100% BF16). Cuts weight-fetch bandwidth across 40 layers, drops verifier step time by `-0.55 ms/step`, and expands lossless BF16 KV capacity by `+59,217` tokens on 4x (`1,134,607` @ 1M) and `+99,144` tokens on 2x (`601,998` @ 512K).
    - **Why INT8 beats `vllm#72110` on SM86:** Upstream `vllm#72110` quantizes HyperConnection projections to FP8, which requires SM89+ native FP8 tensor cores and is unavailable on RTX 3090. Per-channel INT8 W8A16 gives higher mantissa precision (`8-bit` vs `E4M3`) and runs natively on SM86 via fused Triton/CUTLASS kernels.
 2. **Single-launch fused HyperConnection kernel (`QWEN4_HCFUSE=1`) + `vllm#72079` (`VLLM_QWEN4_HC_COMBINE_NORM_V2=1`):** Replaces unfused HC down/up/combine/norm chains with a single fused launch plus vectorized `hc_combine_norm v2`.
 3. **SM86 skinny GEMM + custom GDN/QSA kernels (`QWEN4_SKINNY86=1`, `QWEN4_GDN86=1`, `QWEN4_QSA86=1`):** Replaces low-M cuBLAS dispatch and adds Ampere-tuned GatedDeltaNet and QSA sparse-attention decode kernels (`-0.35 ms/step` stacked on top of `w8dense + hcfuse`).
@@ -86,9 +86,9 @@ Turbo v4 builds on Turbo v3 (`VLLM_QWEN4_PLE_THP=1`, `QWEN4_DFLASH_TAP=mix`, SM8
 | Arm | Active Configuration | Step Time (ms) | Probe Code (tok/s) | LMX R1 / C1 Probe (tok/s) | KV Pool (Tokens) | NLL | Decision |
 |---|---|---|---|---|---|---|---|
 | **Wave 1 Baseline** | Turbo v3 + Humming FP8 draft head | 8.70-8.76 | 619.3 | 351.5 / 364.9 | 1,075,390 | 0.9805 | Baseline |
-| **Arm 1** | `+ QWEN4_W8=gdn,qsa,hc,shared,mtpfc + QWEN4_HCFUSE=1` | 8.11-8.27 | 643.4 | 409.3 / 439.3 | 1,135,165 | 0.9789 | Keep |
+| **Arm 1** | `+ QWEN4_W8=gdn,qsa,hc,shared + QWEN4_HCFUSE=1` | 8.11-8.27 | 643.4 | 409.3 / 439.3 | 1,135,165 | 0.9789 | Keep |
 | **Arm 2 (Turbo v4)** | **`+ hc_combine_norm v2 + QWEN4_GDN86=1 + QWEN4_QSA86=1`** | **7.73-7.84** | **680.1** | **418.2 / 442.6** | **1,135,165** | 0.9852 | **WINNER (Champion)** |
-| **Arm 3** | `+ QWEN4_DRAFT_BODY_W8=1` | 7.40-7.69 | 530.0 | 455.9 / 397.2 | 1,135,165 | 0.9852 | **REJECTED** (`-22%` code AL: `5.33 -> 3.92`) |
+| **Arm 3** | `+ QWEN4_DRAFT_BODY_W8=1` | 7.40-7.69 | 530.0 | 455.9 / 397.2 | 1,135,165 | 0.9852 | **REJECTED** (`-26.5%` code AL: `5.33 -> 3.92`, `-22.1%` code throughput) |
 | **Arm 4** | `QWEN4_DRAFT_VOCAB=auto` (`K=98304`) vs FP8 full head | 7.56-7.68 | 645.7 | 370.0 / 460.6 | 1,135,165 | 0.9852 | **REJECTED** (lower R1 AL `2.874`) |
 | **Arm 5** | `vllm#71326` (`--adaptive-verification`) | 7.73-8.58 | 618.3 | 358.9 / 456.0 | 1,126,227 | 0.9852 | **REJECTED** (`+1.06 ms/step` overhead on code `c=1`) |
 
@@ -131,7 +131,7 @@ Full step-by-step bare-metal instructions live in [`sm120/SM120_RTX5090_RECIPE.m
 
 ## Abandoned Levers (Do Not Retry on SM86)
 
-- `QWEN4_DRAFT_BODY_W8=1` (Wave 2 Arm 3): Drops Qwen4 DFlash2 code acceptance length by `-22%` (`5.33 -> 3.92`, `680 -> 530 tok/s`). Keep Qwen4 DFlash2 draft body BF16 and quantize only the draft `lm_head` to W8A16 FP8 (`VLLM_DFLASH_LM_HEAD_QUANT=fp8`).
+- `QWEN4_DRAFT_BODY_W8=1` (Wave 2 Arm 3): Drops Qwen4 DFlash2 code acceptance length by `-26.5%` (`5.33 -> 3.92`) and code throughput by `-22.1%` (`680.1 -> 530.0 tok/s`). Keep Qwen4 DFlash2 draft body BF16 and quantize only the draft `lm_head` to W8A16 FP8 (`VLLM_DFLASH_LM_HEAD_QUANT=fp8`).
 - `QWEN4_DRAFT_VOCAB=auto` (Wave 2 Arm 4): Lowers reasoning acceptance length (`2.874` vs full FP8 Humming head). Leave unset.
 - `vllm#71326` `--adaptive-verification` (Wave 2 Arm 5): Adds `+1.06 ms/step` overhead on `c=1` code decode (`680.1 -> 618.3 tok/s`) and trims KV pool (`-8.9K` tokens).
 - `vllm#72110` FP8 HyperConnection weights: Requires `>= SM89` native FP8 Tensor Cores; SM86 INT8 `QWEN4_W8` + `QWEN4_HCFUSE=1` is both supported and higher precision.

@@ -7,9 +7,10 @@ VLLM_SM86_SKINNY_GEMM, VLLM_SM86_HC_DOWN_FUSED, and QWEN4_DFLASH_TAP="mix").
 
 Adds env-var-gated Wave 2 SM86 optimizations (all OFF by default for clean ablation,
 except PR #71326 Adaptive Verification which is dormant unless enabled in spec config):
-  1. QWEN4_SKINNY86=1 + QWEN4_W8=gdn,qsa,hc,shared,mtpfc:
+  1. QWEN4_SKINNY86=1 + QWEN4_W8=gdn,qsa,hc,shared[,mtpfc]:
      Online per-channel INT8 W8A16 dense projections + SM86 Triton split-K skinny GEMM
-     (ported from lulakien/qwen4-35b-a3b-2x3090; targets the 47.5% BF16 dense GEMM slice).
+     (ported from lulakien/qwen4-35b-a3b-2x3090; targets the 47.5% BF16 dense GEMM slice;
+     optional mtpfc applies only to MTP drafters, not DFlash2).
   2. QWEN4_HCFUSE=1:
      Single-launch fused Triton HC mix (down+inject -> silu -> up -> sigmoid-gated mean)
      for 1 <= M <= 16 when "hc" is in QWEN4_W8 (falls back to v3 HC_DOWN_FUSED when off).
@@ -142,7 +143,7 @@ def patch_low_latency_gemm(out: Path) -> Path:
     must_replace(
         p,
         "def _qwen4_exp_low_latency_gemm(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:\n",
-        """# sm86 Wave 2 (opt-in, QWEN4_SKINNY86=1 + QWEN4_W8=gdn,qsa,hc,shared,mtpfc)
+        """# sm86 Wave 2 (opt-in, QWEN4_SKINNY86=1 + QWEN4_W8=gdn,qsa,hc,shared[,mtpfc])
 _SKINNY86 = None
 if (
     __import__("os").environ.get("QWEN4_SKINNY86", "0") == "1"

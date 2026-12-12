@@ -34,7 +34,7 @@ docker run -d --name qwen4-2x-nvfp4-v4-512k \
   -e VLLM_SM86_FUSED_SHARED_GATE=1 \
   -e VLLM_QWEN4_PLE_THP=1 \
   -e QWEN4_SKINNY86=1 \
-  -e QWEN4_W8=gdn,qsa,hc,shared,mtpfc \
+  -e QWEN4_W8=gdn,qsa,hc,shared \
   -e QWEN4_HCFUSE=1 \
   -e VLLM_QWEN4_HC_COMBINE_NORM_V2=1 \
   -e QWEN4_GDN86=1 \
